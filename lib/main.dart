@@ -1,7 +1,6 @@
-
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:sqflite_common_ffi_web/sqflite_ffi_web.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as p;
 
@@ -9,7 +8,9 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Inisialisasi database untuk Chrome
-  databaseFactory = databaseFactoryFfiWeb;
+  if (kIsWeb) {
+    databaseFactory = databaseFactoryFfiWeb;
+  }
 
   runApp(const MyApp());
 }
@@ -33,10 +34,7 @@ class DatabaseHelper {
   }
 
   Future<Database> _initDB(String fileName) async {
-    final pathDB = p.join(
-      'database',
-      fileName,
-    );
+    final pathDB = kIsWeb ? fileName : p.join('database', fileName);
 
     return await openDatabase(
       pathDB,
@@ -61,7 +59,7 @@ class DatabaseHelper {
   }
 
   // Mengambil semua tugas
-  Future<List<Map<String, dynamic>>> getTasks() async {
+  Future<List> getTasks() async {
     final db = await database;
     return await db.query(
       'tugas',
@@ -83,6 +81,17 @@ class DatabaseHelper {
 // =====================================
 // 2. MENENTUKAN PRIORITAS TUGAS
 // =====================================
+
+int hitungSisaHari(DateTime tanggalTenggat) {
+  final sekarang = DateTime.now();
+  final hariIni = DateTime(sekarang.year, sekarang.month, sekarang.day);
+  final target = DateTime(
+    tanggalTenggat.year,
+    tanggalTenggat.month,
+    tanggalTenggat.day,
+  );
+  return target.difference(hariIni).inDays;
+}
 
 String hitungPrioritas(int sisaHari) {
   if (sisaHari < 0) {
@@ -135,12 +144,34 @@ class _HomePageState extends State<HomePage> {
   final TextEditingController hariController =
       TextEditingController();
 
-  List<Map<String, dynamic>> daftarTugas = [];
+  DateTime? tanggalDipilih;
+  List daftarTugas = [];
 
   @override
   void initState() {
     super.initState();
     loadTasks();
+  }
+
+  // Memuat data dari database
+  Future<void> pilihTanggalTenggat() async {
+    final sekarang = DateTime.now();
+    final initialDate = tanggalDipilih ?? sekarang;
+
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initialDate,
+      firstDate: DateTime(sekarang.year - 1),
+      lastDate: DateTime(sekarang.year + 5),
+    );
+
+    if (picked != null) {
+      final selisihHari = hitungSisaHari(picked);
+      setState(() {
+        tanggalDipilih = picked;
+        hariController.text = selisihHari.toString();
+      });
+    }
   }
 
   // Memuat data dari database
@@ -167,7 +198,7 @@ class _HomePageState extends State<HomePage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
-            'Nama tugas dan sisa hari harus diisi dengan benar!',
+            'Nama tugas dan tanggal tenggat harus diisi dengan benar!',
           ),
         ),
       );
@@ -189,6 +220,9 @@ class _HomePageState extends State<HomePage> {
 
       namaController.clear();
       hariController.clear();
+      setState(() {
+        tanggalDipilih = null;
+      });
 
       if (!mounted) return;
 
@@ -282,11 +316,14 @@ class _HomePageState extends State<HomePage> {
 
             TextField(
               controller: hariController,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(
-                labelText: 'deadline?',
-                border: OutlineInputBorder(),
-                prefixIcon: Icon(Icons.calendar_today),
+              readOnly: true,
+              onTap: pilihTanggalTenggat,
+              decoration: InputDecoration(
+                labelText: tanggalDipilih == null
+                    ? 'Pilih tanggal tenggat'
+                    : 'Tenggat: ${tanggalDipilih!.day}/${tanggalDipilih!.month}/${tanggalDipilih!.year} (Sisa ${hariController.text} hari)',
+                border: const OutlineInputBorder(),
+                prefixIcon: const Icon(Icons.calendar_today),
               ),
             ),
 
@@ -299,7 +336,7 @@ class _HomePageState extends State<HomePage> {
                 icon: const Icon(Icons.save),
                 label: const Text('Simpan Tugas'),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color.fromARGB(255, 184, 153, 42),
+                  backgroundColor: Colors.blue,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.all(15),
                 ),
